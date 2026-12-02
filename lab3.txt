@@ -1,0 +1,215 @@
+
+Lab3
+
+
+1.
+
+-- Hitta alla länder med minst antal grannländer --
+-- (länder med 0 grannländer räknas inte). --
+
+WITH result AS (
+SELECT
+country.name,
+COUNT(*) AS num
+FROM country 
+INNER JOIN borders
+ON country.code IN (borders.country1, borders.country2)
+GROUP BY country.code
+)
+
+SELECT
+result.name,
+result.num
+FROM result
+WHERE result.num =  (
+SELECT 
+MIN(result.num)
+FROM result
+)
+ORDER BY result.name ASC;
+
+---------
+2.
+
+-- Visa antal talare per språk, sorterat från flest till minst. --
+
+SELECT
+spoken.language,
+ROUND(SUM(country.population * (spoken.percentage/100))) AS numberspeaker
+FROM country
+INNER JOIN spoken
+ON country.code = spoken.country
+GROUP BY spoken.language
+ORDER BY numberspeaker DESC NULLS LAST;
+
+-------
+3.
+
+-- Beräkna GDP kvoten mellan grannländer, sorterat från störst till minst. --
+
+SELECT
+borders.country1,
+e1.gdp,
+borders.country2,
+e2.gdp,
+ROUND(GREATEST(e1.gdp,e2.gdp)/LEAST(e1.gdp,e2.gdp)) AS ratio
+FROM borders
+INNER JOIN Economy AS e1
+ON borders.country1 = e1.country
+INNER JOIN Economy AS e2
+ON borders.country2 = e2.country
+-- Uteslut NULL och 0 för att säkerställa en giltig GDP-kvot.
+WHERE  e1.gdp > 0 AND e2.gdp > 0
+ORDER BY ratio DESC;
+
+------
+4.
+
+A non-materialised view is a named query stored in the database that can be used like a regular table in other queries.
+
+A materialised view is a named query stored in the database along with its computed result. It can be used like a regular table in other queries without having to recompute the result each time.
+
+
+Non-materialised view:
+Varje gång vi använder vyn måste databasen beräkna resultatet från queryn igen. Det kan ta tid, men vi får alltid ett resultat baserat på aktuella data.
+
+Materialised view:
+Resultatet är redan beräknat och sparat. Databasen kan därför hämta resultatet direkt, vilket kan vara mycket snabbare. Problemet är att resultatet kan bli inaktuellt om de ursprungliga tabellerna förändras.
+
+
+
+Så när vi väljer mellan dessa två gör vi framför allt en avvägning mellan snabbhet och aktuell information.
+
+
+--------
+1. When would a view be beneficial compared to regular queries? For what reasons?
+A view is beneficial when we frequently use the same complex query. Instead of rewriting the entire query every time, we can save it as a view and reuse it in other queries. 
+---------
+2. What is stored in the database for non-materialised or materialised views respectively?
+A non-materialised view stores only the query itself in the database, while a materialised view stores both the query and its result in the database.
+-------
+3.Name one benefit of using materialised views over non-materialised ones
+Materialised views can provide faster query execution because the result is already computed and stored in the database. The query does not need to be executed again each time the view is used.
+--------
+4.Name one benefit of using non-materialised views over materialised ones
+Non-materialised views provide up-to-date results because the query is executed each time the view is used. Unlike materialised views, they do not need to be refreshed when the underlying data changes
+----
+
+p+ 1
+
+
+WITH RECURSIVE recursion AS (
+    SELECT 
+        Country.code, 
+        Country.Name, 
+        0 as path_length
+    FROM Country
+    WHERE Country.code = 'S'
+
+    UNION
+    
+    SELECT 
+        Country.code, 
+        Country.Name, 
+        recursion.path_length + 1 as path_length
+    FROM recursion
+-- Hittar gränserna vi kan korsa. -- 
+    JOIN borders ON recursion.code IN (borders.Country1, borders.Country2)
+-- Hämtar information om länderna på andra sidan gränserna. --
+    JOIN Country ON recursion.code != Country.code AND Country.code IN (borders.Country1, borders.Country2)
+    WHERE recursion.path_length <5
+)
+
+SELECT * 
+FROM (
+    SELECT DISTINCT ON (recursion.code)
+    recursion.code, 
+    recursion.Name, 
+    recursion.path_length as min
+    FROM recursion
+    ORDER BY recursion.code, min)
+WHERE min > 0
+ORDER BY min;
+
+
+------
+
+p+ 2
+
+
+WITH RECURSIVE recursion AS (
+    SELECT
+        River.Name,
+        River.River, 
+        1 AS numrivers, 
+        River.Length AS totlength,
+        CAST(River.Name AS TEXT) AS allNames   
+    FROM River
+    WHERE River.Name IN ('Nile', 'Amazonas', 'Yangtze', 'Rhein', 'Donau', 'Mississippi')
+
+    UNION
+
+    SELECT
+        River.Name,
+        River.River, 
+        recursion.numrivers + 1 AS numrivers, 
+        recursion.totlength + River.Length AS totlength,
+        recursion.allNames || '-' || River.Name AS allNames
+    FROM recursion
+    JOIN River ON recursion.Name = River.River
+)
+
+SELECT * 
+FROM (
+    SELECT 
+        RANK () OVER (ORDER BY numrivers ASC) AS rank,
+        allNames, 
+        numrivers, 
+        totlength
+    FROM (
+        SELECT 
+            *, 
+            MAX(numrivers) OVER (PARTITION BY SPLIT_PART(allNames, '-', 1)) AS max_rivers
+        FROM recursion
+    )
+    WHERE numrivers = max_rivers
+)
+ORDER BY rank ASC, totlength DESC;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

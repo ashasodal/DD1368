@@ -49,16 +49,16 @@ ORDER BY numberspeaker DESC NULLS LAST;
 
 SELECT
 borders.country1,
-e1.gdp,
+e1.gdp AS gdp1,
 borders.country2,
-e2.gdp,
+e2.gdp AS gdp2,
 ROUND(GREATEST(e1.gdp,e2.gdp)/LEAST(e1.gdp,e2.gdp)) AS ratio
 FROM borders
 INNER JOIN Economy AS e1
 ON borders.country1 = e1.country
 INNER JOIN Economy AS e2
 ON borders.country2 = e2.country
--- Uteslut NULL och 0 för att säkerställa en giltig GDP-kvot.
+-- Uteslut NULL och 0 för att säkerställa en giltig GDP-kvot --
 WHERE  e1.gdp > 0 AND e2.gdp > 0
 ORDER BY ratio DESC;
 
@@ -115,21 +115,37 @@ WITH RECURSIVE recursion AS (
     FROM recursion
 -- Hittar gränserna vi kan korsa. -- 
     JOIN borders ON recursion.code IN (borders.Country1, borders.Country2)
--- Hämtar information om länderna på andra sidan gränserna. --
+-- Identifiera grannländerna till det aktuella landet. --
     JOIN Country ON recursion.code != Country.code AND Country.code IN (borders.Country1, borders.Country2)
     WHERE recursion.path_length <5
 )
 
+SELECT *
+FROM (
+    SELECT
+        recursion.code,
+        recursion.Name,
+        MIN(recursion.path_length) AS min
+    FROM recursion
+    GROUP BY recursion.code, recursion.Name
+)
+WHERE min > 0
+ORDER BY min ASC;
+
+
+...................
+
 SELECT * 
 FROM (
+    -- Behåll endast den första raden för varje unikt värde i recursion.code. --
     SELECT DISTINCT ON (recursion.code)
     recursion.code, 
     recursion.Name, 
     recursion.path_length as min
     FROM recursion
-    ORDER BY recursion.code, min)
+    ORDER BY recursion.code ASC, min ASC)
 WHERE min > 0
-ORDER BY min;
+ORDER BY min ASC;
 
 
 ------
@@ -163,7 +179,7 @@ SELECT *
 FROM (
     SELECT 
         RANK () OVER (ORDER BY numrivers ASC) AS rank,
-        allNames, 
+        allNames AS path,
         numrivers, 
         totlength
     FROM (
@@ -172,44 +188,12 @@ FROM (
             MAX(numrivers) OVER (PARTITION BY SPLIT_PART(allNames, '-', 1)) AS max_rivers
         FROM recursion
     )
+-- "För var och en av de sex ursprungliga floderna behåller vi endast de flodkedjor som innehåller flest floder. -- 
     WHERE numrivers = max_rivers
 )
 ORDER BY rank ASC, totlength DESC;
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+----
 

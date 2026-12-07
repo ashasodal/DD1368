@@ -10,7 +10,8 @@ Remember to follow best practices for secure coding in production environments.
 ############## KÖRA KODEN ################
 #Öppna terminalen
 
-# scp "C:\Users\CNG\OneDrive\KTH\DD1368 Databasteknik för D\Module 4\connect.py" elinys@staff-shell-1.sys.kth.se:~/Documents/
+# laptop: scp "C:\Users\CNG\OneDrive\KTH\DD1368 Databasteknik för D\Module 4\connect.py" elinys@staff-shell-1.sys.kth.se:~/Documents/
+# hemma: scp "C:\Users\elias\OneDrive\KTH\DD1368 Databasteknik för D\Module 4\connect.py" elinys@staff-shell-1.sys.kth.se:~/Documents/
 # Skriv lösen
 
 # ssh elinys@staff-shell-1.sys.kth.se
@@ -28,7 +29,7 @@ Remember to follow best practices for secure coding in production environments.
 
 #\i /home/e/l/elinys/Documents/mondial-drop-tables.psql
 #\i /home/e/l/elinys/Documents/mondial-schema.psql
-
+#\i /home/e/l/elinys/Documents/mondial-inputs-1.psql
 
 # Acquire a connection to the database by specifying the credentials.
 conn = psycopg2.connect(
@@ -46,18 +47,17 @@ def get_airports():
     iata = input("Please enter the IATA-code (empty or partial is okay): ")
     name = input("Please enter the airport-name (empty or partial is okay): ")
 
-    query = f"""SELECT 
+    query = """SELECT 
                     Name, 
                     IATACode,
                     Country 
                 FROM Airport
-                WHERE IATACode LIKE '%{iata}%' AND Name LIKE '%{name}%';
+                WHERE IATACode LIKE %s AND Name LIKE %s;
             """  
-    cur.execute(query)
+    cur.execute(query, (f"%{iata}%", f"%{name}%"))
     result = cur.fetchall()
     headers = ["Name", "IATA", "Country"]
     print(tabulate(result, headers= headers, tablefmt="rounded_grid", floatfmt=".0f"))
-
 
 def get_countries_by_language():
     language = input("Please enter a language: ")
@@ -66,10 +66,10 @@ def get_countries_by_language():
                 ROUND(Country.Population * Spoken.Percentage / 100) AS speakers
             FROM Country
             JOIN Spoken ON Country.Code = Spoken.Country
-            WHERE Spoken.Language = '{language.capitalize()}'
-            ORDER BY speakers DESC;
-            """ #SKA JAG GODKÄNNNA DE SOM FÅR NOLL I SPEAKERS? 
-    cur.execute(query)
+            WHERE Spoken.Language = %s
+            ORDER BY speakers DESC NULLS LAST;
+            """
+    cur.execute(query, (f"{language.capitalize()}", ))
     result = cur.fetchall()
     headers = ["Country", "Speakers"]
     print(tabulate(result, headers= headers, tablefmt="rounded_grid", floatfmt=".0f"))
@@ -77,7 +77,7 @@ def get_countries_by_language():
 def insert_deserts():
     #Gather inputs
     name = input("What is the name of the desert: ")
-    area = input("What is the area: ")
+    area = float(input("What is the area: "))
     province = input("What is the province: ")
     country = input("In what country (code) is the desert: ")
     coordinates = input("What are the coordinates (seperate x and y by a comma): ")
@@ -87,43 +87,128 @@ def insert_deserts():
     query = f"""
             SELECT * 
             FROM Province
-            WHERE Name = '{province}' AND Country = '{country}'; 
+            WHERE Name = %s AND Country = %s; 
             """  
-    cur.execute(query)
-    province_exists = [] != cur.fetchall()
+    cur.execute(query, (f"{province}", f"{country}"))
 
-    if not province_exists:
+    if [] == cur.fetchall():
         print("The province does not exists! ")
         return 
+
+    # Check so that the country has less than 20 countries already
+    
+    query = """
+            SELECT distinct Desert
+            FROM geo_desert
+            WHERE Country = %s;
+            """  
+    cur.execute(query, (f"{country}",))
+    desert_result = cur.fetchall()
+
+    if len(desert_result) >= 20: 
+        print("Maximum number of deserts is already reached for this country, insertion blocked. ")
+        return
     
     # Check if the desert exists in the desert table
 
-    query = f"""
+    query = """
             SELECT * 
             FROM Desert
-            WHERE Name = '{name}';
+            WHERE Name = %s;
             """  
-    cur.execute(query)
-    missing_desert = [] == cur.fetchall()
+    cur.execute(query, (f"{name}",))
+    desert_result = cur.fetchall()
 
     # Insert into desert table 
-    if missing_desert:
-        query = f"""
+    if [] == desert_result:
+        # Check so that the area is not more than 30 times larger than the area of the province
+
+        query = """
+                SELECT area
+                FROM Province
+                WHERE Name = %s AND Country = %s;
+                """  
+        cur.execute(query, (f"{province}", f"{country}"))
+        province_result = cur.fetchall()
+
+        if province_result[0][0]*30 < area:
+            print("The deserts area is more than 30 times the size of the province, insertion blocked. ")
+            return
+
+        # Insert into desert table 
+        x, y = coordinates.strip().split(",")
+        query = """
             INSERT INTO desert 
-            VALUES ('{name}',{area},({coordinates.strip()}));
+            VALUES (%s,%s,ROW(%s, %s)::geocoord);
         """  
-        cur.execute(query)
+        cur.execute(query, (f"{name}", area, x, y))
         conn.commit()
         print("Value succesfully inserted into Desert. ")
 
+    # Check so that the desert does not already span 9 countries (not above since it cannot span any countries if it does not exist)
+    
+    query = """
+            SELECT distinct province
+            FROM geo_desert
+            WHERE Desert = %s;
+            """  
+    cur.execute(query, (f"{name}",))
+    desert_result = cur.fetchall()
+
+    if len(desert_result) >= 9:
+        print("Maximum number of provinces is already reached, insertion blocked. ")
+        return
+
     #Insert into geo_desert table
-    query = f"""
+    query = """
         INSERT INTO geo_desert 
-        VALUES ('{name}','{country}','{province}');
+        VALUES (%s,%s,%s);
     """  
-    cur.execute(query)
+    cur.execute(query, (f"{name}", f"{country}", f"{province}"))
     conn.commit()
     print("Value succesfully inserted into geo_Desert. ")
+
+def sql_insertion():
+    #Print the table before injection
+    query = f"""
+            Select * 
+            FROM politics 
+            WHERE 
+                country = 'AD' AND 
+                dependent ='GB';
+            """  
+    cur.execute(query)
+    result = cur.fetchall()
+    print(tabulate(result, tablefmt="rounded_grid", floatfmt=".0f"))
+
+    #Execute the injection
+    #Ask for input
+    usersearch = input("What is the name of the mountain: ")
+
+    #SQL-injection input: '; delete from politics where country = 'AD' AND dependent ='GB' AND '%' = '
+
+    query = f"""
+            SELECT * 
+            FROM mountain
+            WHERE name LIKE 
+        """ + "'%" + usersearch + "%';" 
+    cur.execute(query)
+    #result = cur.fetchall() ##################FÅR JAG GÖRA SÅHÄR DÄR JAG ÄNDRAR KODEN FÖR ATT DEN INTE SKA GE ERRORS NÄR JAG FÖRSÖKER FÖRSTÖRA DEN? 
+    #print(tabulate(result, tablefmt="rounded_grid", floatfmt=".0f"))
+
+    #Print the table after injection
+    query = f"""
+            Select * 
+            FROM politics 
+            WHERE 
+                country = 'AD' AND 
+                dependent ='GB';
+            """  
+    cur.execute(query)
+    result = cur.fetchall()
+    print(tabulate(result, tablefmt="rounded_grid", floatfmt=".0f"))
+
+    conn.commit()
 
 if __name__ == "__main__":
     keep_going = True
@@ -133,7 +218,8 @@ if __name__ == "__main__":
             """ Choose 1. to search for an airport\n
                 Choose 2. to search for a langauge\n
                 Choose 3. to create a new desert\n
-                Choose 4. to exit\n
+                Choose 4. to make the sql-injection attack\n
+                Choose 5. to exit\n
                 Choice: """)
 
         try:
@@ -147,7 +233,9 @@ if __name__ == "__main__":
             get_countries_by_language()
         elif choice == 3: 
             insert_deserts()
-        elif choice == 4: 
+        elif choice == 4:
+            sql_insertion()
+        elif choice == 5: 
             keep_going = False
         else: 
             print("Not a valid integer, try again")
